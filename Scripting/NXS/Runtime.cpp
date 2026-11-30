@@ -79,7 +79,7 @@ public:
    }
    skipSeparators();
    const bool hasBlock = match(TokenType::LeftBrace);
-   while (!isAtEnd() && !(hasBlock && check(TokenType::RightBrace))) {
+   while (!isAtEnd() && !stopRequested_ && !(hasBlock && check(TokenType::RightBrace))) {
     skipSeparators();
     if (hasBlock && check(TokenType::RightBrace)) break;
     if (isAtEnd()) break;
@@ -186,6 +186,7 @@ private:
   const bool firstCondition = readCondition();
   const std::size_t conditionEnd = current_;
   const auto body = captureLoopBlock();
+  const std::size_t loopEnd = current_;
   if (!execute) return;
   std::size_t iterations = 0;
   bool condition = firstCondition;
@@ -194,7 +195,7 @@ private:
    if (executeLoopBody(body, result)) break;
    current_ = conditionStart;
    condition = readCondition();
-   current_ = conditionEnd;
+   current_ = loopEnd;
   }
  }
 
@@ -205,6 +206,7 @@ private:
    const bool firstCondition = readCondition();
    const std::size_t conditionEnd = current_;
    const auto body = captureLoopBlock();
+   const std::size_t loopEnd = current_;
    if (!execute || firstCondition) return;
    std::size_t iterations = 0;
    bool done = false;
