@@ -61,9 +61,11 @@ public:
  explicit Parser(std::vector<Token> tokens,
                  std::unordered_map<std::string, FunctionDefinition> functions = {},
                  std::unordered_map<std::string, Value> initialVariables = {},
-                 std::unordered_map<std::string, std::string> initialTypes = {})
+                 std::unordered_map<std::string, std::string> initialTypes = {},
+                 std::size_t loopDepth = 0)
   : tokens_(std::move(tokens)), functions_(std::move(functions)),
-    variables_(std::move(initialVariables)), types_(std::move(initialTypes)) {}
+    variables_(std::move(initialVariables)), types_(std::move(initialTypes)),
+    loopDepth_(loopDepth) {}
  ExecutionResult run() {
   ExecutionResult result;
   try {
@@ -150,6 +152,84 @@ private:
   if (execute) functions_.emplace(name, std::move(definition));
  }
 
+ std::vector<Token> captureLoopBlock() {
+  consume(TokenType::LeftBrace, "Expected '{' before loop body.");
+  std::vector<Token> body;
+  std::size_t depth = 1;
+  while (!isAtEnd() && depth > 0) {
+   Token token = advance();
+   if (token.type == TokenType::LeftBrace) ++depth;
+   else if (token.type == TokenType::RightBrace) --depth;
+   if (depth > 0) body.push_back(std::move(token));
+  }
+  if (depth != 0) fail("Expected '}' to close loop body.");
+  body.push_back({TokenType::End, "", peek().line, peek().column});
+  return body;
+ }
+
+ bool executeLoopBody(const std::vector<Token>& body, ExecutionResult& result) {
+  Parser nested(body, functions_, variables_, types_, loopDepth_ + 1);
+  nested.constants_ = constants_;
+  ExecutionResult nestedResult = nested.run();
+  if (!nestedResult.success) fail(nestedResult.error);
+  variables_ = std::move(nested.variables_);
+  types_ = std::move(nested.types_);
+  constants_ = std::move(nested.constants_);
+  functions_ = std::move(nested.functions_);
+  result.output.insert(result.output.end(), nestedResult.output.begin(), nestedResult.output.end());
+  return nested.stopRequested_;
+ }
+
+ void whileLoop(ExecutionResult& result, bool execute) {
+  advance();
+  const std::size_t conditionStart = current_;
+  const bool firstCondition = readCondition();
+  const std::size_t conditionEnd = current_;
+  const auto body = captureLoopBlock();
+  if (!execute) return;
+  std::size_t iterations = 0;
+  bool condition = firstCondition;
+  while (condition) {
+   if (++iterations > 100000) fail("While loop exceeded the 100000-iteration safety limit.");
+   if (executeLoopBody(body, result)) break;
+   current_ = conditionStart;
+   condition = readCondition();
+   current_ = conditionEnd;
+  }
+ }
+
+ void repeatLoop(ExecutionResult& result, bool execute) {
+  advance();
+  if (matchIdentifier("until")) {
+   const std::size_t conditionStart = current_;
+   const bool firstCondition = readCondition();
+   const std::size_t conditionEnd = current_;
+   const auto body = captureLoopBlock();
+   if (!execute || firstCondition) return;
+   std::size_t iterations = 0;
+   bool done = false;
+   while (!done) {
+    if (++iterations > 100000) fail("Repeat until loop exceeded the 100000-iteration safety limit.");
+    if (executeLoopBody(body, result)) break;
+    current_ = conditionStart;
+    done = readCondition();
+    current_ = conditionEnd;
+   }
+   return;
+  }
+  Value countValue = expression();
+  if (!std::holds_alternative<std::int64_t>(countValue))
+   fail("Repeat expects a Number count or 'until' followed by a condition.");
+  const std::int64_t count = std::get<std::int64_t>(countValue);
+  if (count < 0) fail("Repeat count cannot be negative.");
+  const auto body = captureLoopBlock();
+  if (!execute) return;
+  if (count > 100000) fail("Repeat count exceeds the 100000-iteration safety limit.");
+  for (std::int64_t i = 0; i < count; ++i) {
+   if (executeLoopBody(body, result)) break;
+  }
+ }
+
  void callFunction(ExecutionResult& result, bool execute) {
   const std::string name = advance().lexeme;
   consume(TokenType::LeftParen, "Expected '(' after function name.");
@@ -180,7 +260,7 @@ private:
    localTypes.emplace(parameter.name, parameter.type);
   }
 
-  Parser nested(function.body, functions_, std::move(localVariables), std::move(localTypes));
+  Parser nested(function.body, functions_, std::move(localVariables), std::move(localTypes), 0);
   ExecutionResult nestedResult = nested.run();
   if (!nestedResult.success)
    fail("In function '" + name + "': " + nestedResult.error);
@@ -263,6 +343,14 @@ private:
 
  void statement(ExecutionResult& result, bool execute) {
   if (checkIdentifier("func")) { defineFunction(execute); return; }
+  if (checkIdentifier("while")) { whileLoop(result, execute); return; }
+  if (checkIdentifier("repeat")) { repeatLoop(result, execute); return; }
+  if (checkIdentifier("stop")) {
+   advance();
+   if (loopDepth_ == 0) fail("'stop' can only be used inside a loop.");
+   stopRequested_ = true;
+   return;
+  }
   if (checkIdentifier("arry")) { defineArray(execute); return; }
   if (checkIdentifier("if")) { conditional(result, execute); return; }
   if (checkIdentifier("eif") || checkIdentifier("else")) fail("'eif' and 'else' must follow an 'if' block.");
@@ -521,6 +609,8 @@ private:
  std::unordered_map<std::string, Value> variables_;
  std::unordered_map<std::string, std::string> types_;
  std::unordered_set<std::string> constants_;
+ std::size_t loopDepth_ = 0;
+ bool stopRequested_ = false;
 };
 }
 
