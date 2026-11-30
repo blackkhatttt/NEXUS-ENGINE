@@ -4,7 +4,7 @@
 namespace nexus::nxs {
 enum class TokenType {
  End, Identifier, String, Number,
- LeftBrace, RightBrace, LeftParen, RightParen,
+ LeftBrace, RightBrace, LeftParen, RightParen, LeftBracket, RightBracket, Dot,
  Equal, EqualEqual, BangEqual, Greater, GreaterEqual, Less, LessEqual,
  Plus, Comma, Separator
 };
