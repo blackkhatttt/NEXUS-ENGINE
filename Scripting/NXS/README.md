@@ -71,3 +71,33 @@ numbers.eraseall()
 Arrays may contain values of different supported types. The current methods are
 `add(value)`, `delete(index)`, `erase(value)`, `talk()` (returns a `Number`
 count), `find(value)` (returns `FalseTrue`), and `eraseall()`.
+
+## Loops
+
+NXS supports loop blocks with braces:
+
+```nxs
+var count Number = 0
+While count < 3 {
+    count = count + 1
+}
+
+Repeat 3 {
+    print("HELLO")
+}
+
+Repeat until count >= 5 {
+    count = count + 1
+}
+
+While count < 10 {
+    stop
+}
+```
+
+- `While condition { ... }` repeats while its condition is true.
+- `Repeat count { ... }` repeats an exact number of times; count must be a non-negative `Number`.
+- `Repeat until condition { ... }` repeats until the condition becomes true.
+- `stop` exits the nearest enclosing loop. It is an error outside a loop.
+- Loop bodies can contain nested loops and conditional blocks.
+- A loop is limited to 100,000 iterations per execution to prevent an accidental endless run from freezing the runtime.
