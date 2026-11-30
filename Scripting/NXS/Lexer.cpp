@@ -48,6 +48,7 @@ void Lexer::scanToken() {
   case '>': add(match('=') ? TokenType::GreaterEqual : TokenType::Greater); break;
   case '<': add(match('=') ? TokenType::LessEqual : TokenType::Less); break;
   case '+': add(TokenType::Plus); break;
+  case ',': add(TokenType::Comma); break;
   case '"': scanString(); break;
   default:
    if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') scanIdentifier();
