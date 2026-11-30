@@ -116,7 +116,8 @@ private:
     parameter.type = lower(advance().lexeme);
     if (parameter.type != "text" && parameter.type != "number" &&
         parameter.type != "numberd" && parameter.type != "falsetrue")
-     fail("Unknown parameter type '" + parameter.type + "'.");
+     fail("Unknown NXS parameter type '" + parameter.type +
+          "'. Supported types: Text, Number, NumberD and FalseTrue.");
     definition.parameters.push_back(std::move(parameter));
     if (!match(TokenType::Comma)) break;
    }
@@ -338,7 +339,8 @@ private:
 
  void validateType(const std::string& type, const Value& value) const {
   const bool known = type == "text" || type == "number" || type == "numberd" || type == "falsetrue";
-  if (!known) fail("Unknown NXS type '" + type + "'.");
+  if (!known) fail("Unknown NXS type '" + type +
+                   "'. Supported types: Text, Number, NumberD and FalseTrue.");
   const bool valid =
    (type == "text" && std::holds_alternative<std::string>(value)) ||
    (type == "number" && std::holds_alternative<std::int64_t>(value)) ||
