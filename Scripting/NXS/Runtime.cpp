@@ -1,8 +1,10 @@
 #include "Runtime.h"
 #include "Lexer.h"
 #include <charconv>
+#include <algorithm>
 #include <cstdint>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -13,7 +15,9 @@
 
 namespace nexus::nxs {
 namespace {
-using Value = std::variant<std::string, std::int64_t, double, bool>;
+struct ArrayValue;
+using Value = std::variant<std::string, std::int64_t, double, bool, std::shared_ptr<ArrayValue>>;
+struct ArrayValue { std::vector<Value> values; };
 
 struct FunctionParameter {
  std::string name;
@@ -32,7 +36,16 @@ std::string valueToString(const Value& value) {
  if (const auto* text = std::get_if<std::string>(&value)) return *text;
  if (const auto* number = std::get_if<std::int64_t>(&value)) return std::to_string(*number);
  if (const auto* decimal = std::get_if<double>(&value)) { std::ostringstream stream; stream << *decimal; return stream.str(); }
- return std::get<bool>(value) ? "true" : "false";
+ if (const auto* boolean = std::get_if<bool>(&value)) return *boolean ? "true" : "false";
+ if (const auto* array = std::get_if<std::shared_ptr<ArrayValue>>(&value)) {
+  std::string output = "[";
+  for (std::size_t i = 0; i < (*array)->values.size(); ++i) {
+   if (i) output += ", ";
+   output += valueToString((*array)->values[i]);
+  }
+  return output + "]";
+ }
+ return {};
 }
 bool isNumeric(const Value& value) {
  return std::holds_alternative<std::int64_t>(value) || std::holds_alternative<double>(value);
@@ -175,8 +188,82 @@ private:
                        nestedResult.output.begin(), nestedResult.output.end());
  }
 
+ void defineArray(bool execute) {
+  advance();
+  if (!check(TokenType::Identifier)) fail("Expected an array name after 'arry'.");
+  const std::string name = advance().lexeme;
+  consume(TokenType::Equal, "Expected '=' before the array values.");
+  consume(TokenType::LeftBracket, "Expected '[' to begin an array.");
+  auto array = std::make_shared<ArrayValue>();
+  if (!check(TokenType::RightBracket)) {
+   while (true) {
+    array->values.push_back(expression());
+    if (!match(TokenType::Comma)) break;
+   }
+  }
+  consume(TokenType::RightBracket, "Expected ']' after array values.");
+  if (execute) {
+   if (variables_.contains(name)) fail("Variable '" + name + "' is already declared.");
+   variables_.emplace(name, array);
+   types_.emplace(name, "arry");
+  }
+ }
+
+ bool valuesEqual(const Value& a, const Value& b) const {
+  if (isNumeric(a) && isNumeric(b)) return numericValue(a) == numericValue(b);
+  if (a.index() != b.index()) return false;
+  if (const auto* value = std::get_if<std::string>(&a)) return *value == std::get<std::string>(b);
+  if (const auto* value = std::get_if<bool>(&a)) return *value == std::get<bool>(b);
+  if (const auto* value = std::get_if<std::int64_t>(&a)) return *value == std::get<std::int64_t>(b);
+  return false;
+ }
+
+ void arrayMethodStatement(bool execute) {
+  const std::string name = advance().lexeme;
+  advance(); // dot
+  if (!check(TokenType::Identifier)) fail("Expected an array method after '.'.");
+  const std::string method = lower(advance().lexeme);
+  consume(TokenType::LeftParen, "Expected '(' after array method.");
+  std::vector<Value> args;
+  if (!check(TokenType::RightParen)) {
+   while (true) {
+    args.push_back(expression());
+    if (!match(TokenType::Comma)) break;
+   }
+  }
+  consume(TokenType::RightParen, "Expected ')' after array method arguments.");
+  if (!execute) return;
+  const auto found = variables_.find(name);
+  if (found == variables_.end()) fail("Unknown array '" + name + "'.");
+  auto* arrayPtr = std::get_if<std::shared_ptr<ArrayValue>>(&found->second);
+  if (!arrayPtr) fail("'" + name + "' is not an array.");
+  auto& values = (*arrayPtr)->values;
+  if (method == "add") {
+   if (args.size() != 1) fail("Array method add() expects one value.");
+   values.push_back(std::move(args[0]));
+  } else if (method == "delete") {
+   if (args.size() != 1 || !std::holds_alternative<std::int64_t>(args[0]))
+    fail("Array method delete() expects one Number index.");
+   const auto index = std::get<std::int64_t>(args[0]);
+   if (index < 0 || static_cast<std::size_t>(index) >= values.size())
+    fail("Array delete() index is out of range.");
+   values.erase(values.begin() + index);
+  } else if (method == "erase") {
+   if (args.size() != 1) fail("Array method erase() expects one value.");
+   const auto item = std::find_if(values.begin(), values.end(),
+    [&](const Value& value) { return valuesEqual(value, args[0]); });
+   if (item != values.end()) values.erase(item);
+  } else if (method == "eraseall") {
+   if (!args.empty()) fail("Array method eraseall() does not accept arguments.");
+   values.clear();
+  } else {
+   fail("Unknown array method '" + method + "'. Supported methods: add, delete, erase and eraseall.");
+  }
+ }
+
  void statement(ExecutionResult& result, bool execute) {
   if (checkIdentifier("func")) { defineFunction(execute); return; }
+  if (checkIdentifier("arry")) { defineArray(execute); return; }
   if (checkIdentifier("if")) { conditional(result, execute); return; }
   if (checkIdentifier("eif") || checkIdentifier("else")) fail("'eif' and 'else' must follow an 'if' block.");
   if (checkIdentifier("print")) {
@@ -205,6 +292,11 @@ private:
    }
    return;
   }
+  if (check(TokenType::Identifier) && current_ + 2 < tokens_.size() &&
+      tokens_[current_ + 1].type == TokenType::Dot) {
+   arrayMethodStatement(execute);
+   return;
+  }
   if (check(TokenType::Identifier) && current_ + 1 < tokens_.size() &&
       tokens_[current_ + 1].type == TokenType::LeftParen) {
    callFunction(result, execute);
@@ -223,7 +315,7 @@ private:
    }
    return;
   }
-  fail("Unknown statement. Supported statements: var, const, print(), func, function calls, if, eif and else.");
+  fail("Unknown statement. Supported statements: var, const, arry, print(), func, function calls, array methods, if, eif and else.");
  }
 
  void conditional(ExecutionResult& result, bool parentExecute) {
@@ -377,11 +469,49 @@ private:
   }
   if (checkIdentifier("true")) { advance(); return true; }
   if (checkIdentifier("false")) { advance(); return false; }
+  if (match(TokenType::LeftBracket)) {
+   auto array = std::make_shared<ArrayValue>();
+   if (!check(TokenType::RightBracket)) {
+    while (true) {
+     array->values.push_back(expression());
+     if (!match(TokenType::Comma)) break;
+    }
+   }
+   consume(TokenType::RightBracket, "Expected ']' after array values.");
+   return array;
+  }
   if (match(TokenType::Identifier)) {
    const std::string name = previous().lexeme;
    const auto found = variables_.find(name);
    if (found == variables_.end()) fail("Unknown variable '" + name + "'.");
-   return found->second;
+   Value value = found->second;
+   if (match(TokenType::Dot)) {
+    if (!check(TokenType::Identifier)) fail("Expected an array method after '.'.");
+    const std::string method = lower(advance().lexeme);
+    consume(TokenType::LeftParen, "Expected '(' after array method.");
+    std::vector<Value> args;
+    if (!check(TokenType::RightParen)) {
+     while (true) {
+      args.push_back(expression());
+      if (!match(TokenType::Comma)) break;
+     }
+    }
+    consume(TokenType::RightParen, "Expected ')' after array method arguments.");
+    auto* arrayPtr = std::get_if<std::shared_ptr<ArrayValue>>(&value);
+    if (!arrayPtr) fail("'" + name + "' is not an array.");
+    const auto& values = (*arrayPtr)->values;
+    if (method == "talk") {
+     if (!args.empty()) fail("Array method talk() does not accept arguments.");
+     return static_cast<std::int64_t>(values.size());
+    }
+    if (method == "find") {
+     if (args.size() != 1) fail("Array method find() expects one value.");
+     return std::any_of(values.begin(), values.end(),
+      [&](const Value& item) { return valuesEqual(item, args[0]); });
+    }
+    fail("Unknown array expression method '" + method + "'. Supported methods: talk and find.");
+   }
+   return value;
   }
   fail("Expected a value: text, number, true, false or variable.");
  }
