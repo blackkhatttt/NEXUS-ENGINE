@@ -15,6 +15,15 @@ namespace nexus::nxs {
 namespace {
 using Value = std::variant<std::string, std::int64_t, double, bool>;
 
+struct FunctionParameter {
+ std::string name;
+ std::string type;
+};
+struct FunctionDefinition {
+ std::vector<FunctionParameter> parameters;
+ std::vector<Token> body;
+};
+
 std::string lower(std::string value) {
  for (char& c : value) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
  return value;
@@ -36,7 +45,12 @@ double numericValue(const Value& value) {
 class Parser final {
  struct ParseError { std::string message; std::size_t line; };
 public:
- explicit Parser(std::vector<Token> tokens) : tokens_(std::move(tokens)) {}
+ explicit Parser(std::vector<Token> tokens,
+                 std::unordered_map<std::string, FunctionDefinition> functions = {},
+                 std::unordered_map<std::string, Value> initialVariables = {},
+                 std::unordered_map<std::string, std::string> initialTypes = {})
+  : tokens_(std::move(tokens)), functions_(std::move(functions)),
+    variables_(std::move(initialVariables)), types_(std::move(initialTypes)) {}
  ExecutionResult run() {
   ExecutionResult result;
   try {
@@ -82,7 +96,86 @@ private:
  void consume(TokenType type, const std::string& message) { if (!check(type)) fail(message); advance(); }
  void skipSeparators() { while (match(TokenType::Separator)) {} }
 
+ void defineFunction(bool execute) {
+  advance();
+  if (!check(TokenType::Identifier)) fail("Expected a function name after 'func'.");
+  const std::string name = advance().lexeme;
+  if (functions_.contains(name)) fail("Function '" + name + "' is already declared.");
+  consume(TokenType::LeftParen, "Expected '(' after function name.");
+
+  FunctionDefinition definition;
+  std::unordered_set<std::string> parameterNames;
+  if (!check(TokenType::RightParen)) {
+   while (true) {
+    if (!check(TokenType::Identifier)) fail("Expected a parameter name.");
+    FunctionParameter parameter;
+    parameter.name = advance().lexeme;
+    if (!parameterNames.insert(parameter.name).second)
+     fail("Duplicate function parameter '" + parameter.name + "'.");
+    if (!check(TokenType::Identifier)) fail("Expected a parameter type.");
+    parameter.type = lower(advance().lexeme);
+    if (parameter.type != "text" && parameter.type != "number" &&
+        parameter.type != "numberd" && parameter.type != "falsetrue")
+     fail("Unknown parameter type '" + parameter.type + "'.");
+    definition.parameters.push_back(std::move(parameter));
+    if (!match(TokenType::Comma)) break;
+   }
+  }
+  consume(TokenType::RightParen, "Expected ')' after function parameters.");
+  consume(TokenType::LeftBrace, "Expected '{' before function body.");
+
+  std::size_t depth = 1;
+  while (!isAtEnd() && depth > 0) {
+   Token token = advance();
+   if (token.type == TokenType::LeftBrace) ++depth;
+   else if (token.type == TokenType::RightBrace) --depth;
+   if (depth > 0) definition.body.push_back(std::move(token));
+  }
+  if (depth != 0) fail("Expected '}' to close function body.");
+  definition.body.push_back({TokenType::End, "", peek().line, peek().column});
+  if (execute) functions_.emplace(name, std::move(definition));
+ }
+
+ void callFunction(ExecutionResult& result, bool execute) {
+  const std::string name = advance().lexeme;
+  consume(TokenType::LeftParen, "Expected '(' after function name.");
+  std::vector<Value> arguments;
+  if (!check(TokenType::RightParen)) {
+   while (true) {
+    arguments.push_back(expression());
+    if (!match(TokenType::Comma)) break;
+   }
+  }
+  consume(TokenType::RightParen, "Expected ')' after function arguments.");
+  if (!execute) return;
+
+  const auto found = functions_.find(name);
+  if (found == functions_.end()) fail("Unknown function '" + name + "'.");
+  const FunctionDefinition& function = found->second;
+  if (arguments.size() != function.parameters.size())
+   fail("Function '" + name + "' expects " +
+        std::to_string(function.parameters.size()) + " argument(s), received " +
+        std::to_string(arguments.size()) + ".");
+
+  std::unordered_map<std::string, Value> localVariables;
+  std::unordered_map<std::string, std::string> localTypes;
+  for (std::size_t i = 0; i < arguments.size(); ++i) {
+   const FunctionParameter& parameter = function.parameters[i];
+   validateType(parameter.type, arguments[i]);
+   localVariables.emplace(parameter.name, std::move(arguments[i]));
+   localTypes.emplace(parameter.name, parameter.type);
+  }
+
+  Parser nested(function.body, functions_, std::move(localVariables), std::move(localTypes));
+  ExecutionResult nestedResult = nested.run();
+  if (!nestedResult.success)
+   fail("In function '" + name + "': " + nestedResult.error);
+  result.output.insert(result.output.end(),
+                       nestedResult.output.begin(), nestedResult.output.end());
+ }
+
  void statement(ExecutionResult& result, bool execute) {
+  if (checkIdentifier("func")) { defineFunction(execute); return; }
   if (checkIdentifier("if")) { conditional(result, execute); return; }
   if (checkIdentifier("eif") || checkIdentifier("else")) fail("'eif' and 'else' must follow an 'if' block.");
   if (checkIdentifier("print")) {
@@ -111,6 +204,11 @@ private:
    }
    return;
   }
+  if (check(TokenType::Identifier) && current_ + 1 < tokens_.size() &&
+      tokens_[current_ + 1].type == TokenType::LeftParen) {
+   callFunction(result, execute);
+   return;
+  }
   if (check(TokenType::Identifier)) {
    const std::string name = advance().lexeme;
    consume(TokenType::Equal, "Expected '=' after variable name.");
@@ -124,7 +222,7 @@ private:
    }
    return;
   }
-  fail("Unknown statement. Supported statements: var, const, print(), if, eif and else.");
+  fail("Unknown statement. Supported statements: var, const, print(), func, function calls, if, eif and else.");
  }
 
  void conditional(ExecutionResult& result, bool parentExecute) {
@@ -287,6 +385,7 @@ private:
  }
  std::vector<Token> tokens_;
  std::size_t current_ = 0;
+ std::unordered_map<std::string, FunctionDefinition> functions_;
  std::unordered_map<std::string, Value> variables_;
  std::unordered_map<std::string, std::string> types_;
  std::unordered_set<std::string> constants_;
