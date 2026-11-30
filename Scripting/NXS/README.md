@@ -31,6 +31,22 @@ game "NEXUS PROJECT" start {
 - # begins a line comment.
 - Newlines and semicolons separate statements.
 
+## Functions
+
+NXS supports typed, void functions. Functions are declared with `func`, parameters use the existing NXS types, and calls use the function name followed by arguments:
+
+```nxs
+func move(x Number, y Number) {
+    print("PLAYER MOVED")
+    print("X: " + x)
+    print("Y: " + y)
+}
+
+move(10, 5)
+```
+
+Functions currently have local parameter/local-variable scope and do not return values. Arguments are checked against their declared types and argument count. Function calls are available after the function has been declared in the script.
+
 ## C++ API
 Use nexus::nxs::Runtime::execute(source) for in-memory source or executeFile(path) for a .nxs file. nexus::Engine exposes runNXS() and runNXSFile() and forwards script output and errors to the engine logger.
 
