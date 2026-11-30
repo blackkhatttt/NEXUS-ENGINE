@@ -264,15 +264,16 @@ class MainActivity : Activity() {
     }
 
     private fun findProjectMarker(folder: DocumentFile): DocumentFile? {
-        // SAF providers may return a null or generic MIME type for custom extensions.
-        // Match the display name and reject directories instead of relying on isFile.
-        return folder.listFiles().firstOrNull { item ->
-            val fileName = item.name ?: return@firstOrNull false
-            (fileName.equals("project.nproject", ignoreCase = true) ||
-                fileName.equals("project.nscene", ignoreCase = true) ||
-                fileName.equals("project.nscene.json", ignoreCase = true) ||
-                fileName.equals("project.nproject.json", ignoreCase = true)) &&
-                !item.isDirectory
+        // Prefer the canonical .nproject marker, then accept historical project markers.
+        val names = listOf(
+            "project.nproject",
+            "project.nscene",
+            "project.nproject.json",
+            "project.nscene.json"
+        )
+        val files = folder.listFiles().filterNot { it.isDirectory }
+        return names.firstNotNullOfOrNull { expected ->
+            files.firstOrNull { it.name.equals(expected, ignoreCase = true) }
         }
     }
 
@@ -315,7 +316,7 @@ class MainActivity : Activity() {
 
     private fun openProject(folder: DocumentFile) {
         if (!hasProjectMarker(folder)) {
-            toast("Project marker not found. Expected project.nscene.")
+            toast("Project marker not found. Expected project.nproject.")
             return
         }
         currentProject = folder
@@ -397,9 +398,9 @@ class MainActivity : Activity() {
         info.addView(label(project.name ?: "NEXUS Project", 22f, WHITE, true))
         gap(info, 5)
         info.addView(label(
-            if (findProjectMarker(project)?.name.equals("project.nscene", ignoreCase = true))
-                "project.nscene  •  NEXUS project format"
-            else "project.nproject  •  legacy project format",
+            if (findProjectMarker(project)?.name.equals("project.nproject", ignoreCase = true))
+                "project.nproject  •  NEXUS project format"
+            else "Legacy project marker  •  compatibility mode",
             11f, MUTED, false
         ))
         content.addView(info)
