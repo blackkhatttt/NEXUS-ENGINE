@@ -219,7 +219,7 @@ class SceneEditorActivity : Activity() {
             // Desktop/tablet workspace: Inspector | Viewport | Scene Tree.
             val workspace = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                baselineAligned = false
+                isBaselineAligned = false
             }
 
             val inspectorCard = panel()
