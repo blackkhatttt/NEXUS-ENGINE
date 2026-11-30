@@ -7,10 +7,10 @@ NEXUS Editor 0.6.0 is the Android project workspace for NEXUS ENGINE.
 - Custom blue/cyan bird launcher icon.
 - Create NXS scripts directly from the project workspace; new scripts are saved in `Scripts/` and opened in the editor.
 - Create projects using Android's Storage Access Framework.
-- New projects use `project.nscene` as the canonical project manifest.
-- Backward compatibility with the earlier `project.nproject` marker.
+- New projects use `project.nproject` as the canonical project manifest.
+- Backward compatibility with earlier `project.nscene` and JSON-suffixed project markers.
 - Automatic project detection when selecting a project folder or a parent folder containing projects.
-- SAF-compatible marker detection that does not rely on MIME classification for the custom `.nscene` extension.
+- Native extension creation for `.nproject`, `.nscene` and `.nxs` files; the editor verifies the exact document name after creation.
 - Recent project shortcut with persisted folder permission.
 - Scene editor with Scene Tree, Inspector and interactive 2D viewport.
 - Edit and run NXS scripts through the native C++ runtime.
@@ -18,8 +18,7 @@ NEXUS Editor 0.6.0 is the Android project workspace for NEXUS ENGINE.
 ## Project structure
 ```
 MyProject/
-├── project.nscene
-├── project.nproject       # compatibility marker for older editor versions
+├── project.nproject      # project manifest (JSON content, native extension)
 ├── Assets/
 ├── Scenes/
 │   └── Main.nscene
@@ -31,7 +30,7 @@ The project manifest is JSON and includes the project name, engine version, main
 
 ## Automatic detection
 Use **Open project** and select either:
-- The project folder itself, containing `project.nscene` or legacy `project.nproject`.
+- The project folder itself, containing `project.nproject` (canonical) or a legacy `project.nscene` marker.
 - A parent folder whose immediate child folders contain one of those project markers.
 
 If multiple projects are detected, the editor displays a selection list. The last opened project can be reopened from the home screen.
@@ -48,6 +47,8 @@ gradle assembleDebug
 APK: `app/build/outputs/apk/debug/app-debug.apk`
 
 
-### Project file extension compatibility
-- Project manifests and scene files are created as `text/plain` through Android's Storage Access Framework so providers preserve the exact `.nscene` and `.nproject` names instead of appending `.json`.
-- Existing projects with `project.nscene.json` or `project.nproject.json` are also detected for compatibility.
+### Native file extensions
+- Project manifests use `.nproject`, scene documents use `.nscene`, and scripts use `.nxs`.
+- Their contents remain readable JSON or text as appropriate; the file extension identifies the NEXUS format and is not replaced with `.json` or `.txt`.
+- Android's Storage Access Framework receives a NEXUS-specific MIME type for each format. The editor verifies the returned document name and attempts to rename it back to the exact requested extension if a provider appends a generic suffix.
+- Existing projects with `project.nscene`, `project.nscene.json`, or `project.nproject.json` remain detectable for compatibility.
