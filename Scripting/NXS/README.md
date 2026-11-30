@@ -52,3 +52,22 @@ Functions currently have local parameter/local-variable scope and do not return 
 Use nexus::nxs::Runtime::execute(source) for in-memory source or executeFile(path) for a .nxs file. nexus::Engine exposes runNXS() and runNXSFile() and forwards script output and errors to the engine logger.
 
 Scene-node access, components, functions, conditions, loops, imports and engine callbacks are future milestones.
+
+
+## Arrays
+
+NXS arrays use the reserved declaration keyword `arry` and zero-based indexes:
+
+```nxs
+arry numbers = [10, 20, 30]
+numbers.add(40)
+numbers.delete(0)
+numbers.erase(20)
+print(numbers.talk())
+print(numbers.find(30))
+numbers.eraseall()
+```
+
+Arrays may contain values of different supported types. The current methods are
+`add(value)`, `delete(index)`, `erase(value)`, `talk()` (returns a `Number`
+count), `find(value)` (returns `FalseTrue`), and `eraseall()`.
