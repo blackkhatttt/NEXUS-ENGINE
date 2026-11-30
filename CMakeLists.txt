@@ -46,6 +46,10 @@ else()
     target_link_libraries(nexus_nxs_conditions PRIVATE nexus_engine)
     add_test(NAME nexus_nxs_conditions COMMAND nexus_nxs_conditions)
 
+    add_executable(nexus_nxs_functions tests/nxs_functions.cpp)
+    target_link_libraries(nexus_nxs_functions PRIVATE nexus_engine)
+    add_test(NAME nexus_nxs_functions COMMAND nexus_nxs_functions)
+
     add_executable(nexus_render_profiles tests/render_profiles.cpp)
     target_link_libraries(nexus_render_profiles PRIVATE nexus_engine)
     add_test(NAME nexus_render_profiles COMMAND nexus_render_profiles)
