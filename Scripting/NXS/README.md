@@ -23,7 +23,8 @@ game "NEXUS PROJECT" start {
 - Text stores strings.
 - Number stores integers.
 - NumberD stores decimal numbers.
-- FalseTrue stores true or false.
+- FalseTrue stores true or false and is the only boolean type name in NXS.
+- `bool` is not an NXS type or an alias; declarations and function parameters using it are rejected.
 - Variable declarations use var name Type = value.
 - Existing variables can be assigned new values of the same type.
 - print(expression) writes a value to engine output.
