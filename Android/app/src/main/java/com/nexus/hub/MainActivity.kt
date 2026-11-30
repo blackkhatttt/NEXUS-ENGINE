@@ -229,18 +229,15 @@ class MainActivity : Activity() {
             .put("engine", "0.5.0")
             .put("main_scene", "Scenes/Main.nscene")
             .put("main_script", "Scripts/main.nxs")
-        val manifest = project.findFile("project.nscene")
-            ?: project.createFile("text/plain", "project.nscene")
+        val manifest = project.findFile("project.nproject")
+            ?: createNativeFile(project, "project.nproject", "application/x-nexus-project")
         if (manifest == null || !writeDocument(manifest, manifestJson.toString(2))) {
-            toast("Could not create project.nscene.")
+            toast("Could not create project.nproject with its native extension.")
             return
         }
-        // Keep the previous marker for projects and tools created with Editor 0.2–0.4.
-        val legacy = project.findFile("project.nproject")
-            ?: project.createFile("text/plain", "project.nproject")
-        legacy?.let { writeDocument(it, manifestJson.toString(2)) }
 
-        val main = scripts.findFile("main.nxs") ?: scripts.createFile("text/plain", "main.nxs")
+        val main = scripts.findFile("main.nxs")
+            ?: createNativeFile(scripts, "main.nxs", "application/x-nexus-script")
         if (main == null) {
             toast("Project created, but main.nxs could not be created.")
             return
@@ -271,8 +268,8 @@ class MainActivity : Activity() {
         // Match the display name and reject directories instead of relying on isFile.
         return folder.listFiles().firstOrNull { item ->
             val fileName = item.name ?: return@firstOrNull false
-            (fileName.equals("project.nscene", ignoreCase = true) ||
-                fileName.equals("project.nproject", ignoreCase = true) ||
+            (fileName.equals("project.nproject", ignoreCase = true) ||
+                fileName.equals("project.nscene", ignoreCase = true) ||
                 fileName.equals("project.nscene.json", ignoreCase = true) ||
                 fileName.equals("project.nproject.json", ignoreCase = true)) &&
                 !item.isDirectory
@@ -477,7 +474,7 @@ class MainActivity : Activity() {
                     toast("A script with that name already exists.")
                     return@setPositiveButton
                 }
-                val file = scripts.createFile("text/plain", fileName)
+                val file = createNativeFile(scripts, fileName, "application/x-nexus-script")
                 if (file == null) {
                     toast("Could not create the script.")
                     return@setPositiveButton
@@ -576,6 +573,33 @@ class MainActivity : Activity() {
             "ERROR: Native NXS runtime is unavailable."
         }
         outputView?.text = result
+    }
+
+    private fun createNativeFile(
+        parent: DocumentFile,
+        displayName: String,
+        mimeType: String
+    ): DocumentFile? {
+        val existing = parent.findFile(displayName)
+        if (existing != null) return existing
+        val created = try {
+            parent.createFile(mimeType, displayName)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        if (created.name == displayName) return created
+
+        // Some SAF providers append an extension based on MIME type. Rename back
+        // to the engine-owned extension and verify the provider accepted it.
+        return try {
+            if (created.renameTo(displayName)) {
+                parent.findFile(displayName)?.takeIf { it.name == displayName }
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun writeDocument(file: DocumentFile, contents: String): Boolean = try {
