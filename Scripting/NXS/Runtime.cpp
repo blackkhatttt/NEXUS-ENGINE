@@ -184,7 +184,6 @@ private:
   advance();
   const std::size_t conditionStart = current_;
   const bool firstCondition = readCondition();
-  const std::size_t conditionEnd = current_;
   const auto body = captureLoopBlock();
   const std::size_t loopEnd = current_;
   if (!execute) return;
@@ -215,7 +214,7 @@ private:
     if (executeLoopBody(body, result)) break;
     current_ = conditionStart;
     done = readCondition();
-    current_ = conditionEnd;
+    current_ = loopEnd;
    }
    return;
   }
