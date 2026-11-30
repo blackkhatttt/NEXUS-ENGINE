@@ -55,6 +55,7 @@ class SceneEditorActivity : Activity() {
     private lateinit var treePanel: LinearLayout
     private lateinit var inspectorPanel: LinearLayout
     private lateinit var statusLabel: TextView
+    private lateinit var bottomContent: TextView
     private lateinit var viewportView: SceneViewportView
     private var nameField: EditText? = null
     private var xField: EditText? = null
@@ -293,6 +294,28 @@ class SceneEditorActivity : Activity() {
             ))
         }
 
+        val bottomCard = panel()
+        bottomCard.addView(sectionTitle("BOTTOM PANEL"))
+        val bottomTabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        bottomTabs.addView(toolButton("OUTPUT") { showBottomTab("OUTPUT") }, weighted())
+        bottomTabs.addView(toolButton("DEBUGGER") { showBottomTab("DEBUGGER") }, weighted())
+        bottomTabs.addView(toolButton("FILESYSTEM") { showBottomTab("FILESYSTEM") }, weighted())
+        bottomCard.addView(bottomTabs, matchWrap())
+        bottomContent = TextView(this).apply {
+            text = "Editor initialized. Select a node or open a project file."
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.rgb(220, 230, 242))
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            setBackgroundColor(Color.rgb(8, 13, 23))
+        }
+        bottomCard.addView(ScrollView(this).apply {
+            addView(bottomContent, matchWrap())
+        }, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(76)
+        ))
+        page.addView(bottomCard, matchWrap())
+
         statusLabel = TextView(this).apply {
             text = "Scene ready • Select a node to inspect it"
             textSize = 11f
@@ -305,12 +328,34 @@ class SceneEditorActivity : Activity() {
         refreshPanels()
     }
 
+    private fun showBottomTab(tab: String) {
+        val selected = findNode(sceneRoot, selectedId) ?: sceneRoot
+        val allNodes = mutableListOf<SceneNode>()
+        fun collect(node: SceneNode) {
+            allNodes.add(node)
+            node.children.forEach { collect(it) }
+        }
+        collect(sceneRoot)
+        bottomContent.text = when (tab) {
+            "OUTPUT" -> "NEXUS EDITOR OUTPUT\nScene workspace ready.\nSelected: ${selected.name} (${selected.type})\nChanges are stored in memory until you press SAVE."
+            "DEBUGGER" -> "DEBUGGER\nScene nodes: ${allNodes.size}\nSelected node: ${selected.name}\nComponents: ${if (selected.controlComponents.isEmpty()) "None" else selected.controlComponents.joinToString(", ")}\nRuntime: stopped"
+            else -> {
+                val entries = try {
+                    project.listFiles().sortedBy { it.name.orEmpty().lowercase() }
+                        .joinToString("\n") { (if (it.isDirectory) "[DIR] " else "[FILE] ") + (it.name ?: "Unnamed") }
+                } catch (_: Exception) { "Could not read project directory." }
+                "PROJECT FILESYSTEM\n${project.name ?: "PROJECT"}\n$entries"
+            }
+        }
+    }
+
     private fun refreshPanels() {
         treePanel.removeAllViews()
         addTreeRow(sceneRoot, 0)
         inspectorPanel.removeAllViews()
         refreshViewport()
         val selected = findNode(sceneRoot, selectedId) ?: sceneRoot
+        if (::bottomContent.isInitialized) showBottomTab("OUTPUT")
         inspectorPanel.addView(TextView(this).apply {
             text = "TYPE   ${selected.type}"
             textSize = 12f
