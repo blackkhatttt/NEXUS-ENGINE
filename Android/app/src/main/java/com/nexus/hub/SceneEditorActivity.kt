@@ -79,7 +79,8 @@ class SceneEditorActivity : Activity() {
             finish()
             return
         }
-        sceneFile = scenes.findFile("Main.nscene") ?: scenes.createFile("text/plain", "Main.nscene")
+        sceneFile = scenes.findFile("Main.nscene")
+            ?: createNativeFile(scenes, "Main.nscene", "application/x-nexus-scene")
             ?: run {
                 toast("Could not create Main.nscene.")
                 finish()
@@ -669,6 +670,33 @@ class SceneEditorActivity : Activity() {
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivity(intent)
+    }
+
+    private fun createNativeFile(
+        parent: DocumentFile,
+        displayName: String,
+        mimeType: String
+    ): DocumentFile? {
+        val existing = parent.findFile(displayName)
+        if (existing != null) return existing
+        val created = try {
+            parent.createFile(mimeType, displayName)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        if (created.name == displayName) return created
+
+        // SAF providers sometimes append .txt from text/plain. Restore and verify
+        // the engine-specific extension instead of silently accepting the wrong name.
+        return try {
+            if (created.renameTo(displayName)) {
+                parent.findFile(displayName)?.takeIf { it.name == displayName }
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun saveScene(): Boolean {
