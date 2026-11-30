@@ -27,6 +27,7 @@ game "NXS LOOPS" start {
         outer = outer + 1
         Repeat 5 {
             stop
+            print("SHOULD_NOT_PRINT")
         }
         print(outer)
     }
